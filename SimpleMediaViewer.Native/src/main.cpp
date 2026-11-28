@@ -397,22 +397,7 @@ namespace
                 }
                 else if (!event.key.repeat && event.key.key == SDLK_SPACE)
                 {
-                    if (imagePlayer_.IsAnimated())
-                    {
-                        imagePlayer_.TogglePause();
-                    }
-                    else if (videoPlayer_.IsPlaybackEnded())
-                    {
-                        if (!videoPlayer_.RestartEndedPlayback())
-                        {
-                            MessageBoxW(nullptr, L"動画の再生を開始できませんでした。",
-                                L"SimpleMediaViewer", MB_OK | MB_ICONERROR);
-                        }
-                    }
-                    else
-                    {
-                        videoPlayer_.TogglePause();
-                    }
+                    HandleContextMenuCommand(ContextMenuCommand::TogglePlayback, isRunning, needsRendering);
                 }
                 else if (!event.key.repeat && event.key.key == SDLK_F)
                 {
@@ -970,9 +955,31 @@ namespace
                 needsRendering = true;
                 break;
             case ContextMenuCommand::TogglePlayback:
-                if (imagePlayer_.IsAnimated())
+                if (isMotionPhoto_ && (!isMotionPhotoVideoPlaying_ || videoPlayer_.IsPlaybackEnded()))
+                {
+                    if (isMotionPhotoVideoPlaying_)
+                    {
+                        videoPlayer_.Stop();
+                        isMotionPhotoVideoPlaying_ = false;
+                        CleanupMotionPhotoTempFile();
+                    }
+                    if (!TryPlayMotionPhoto(currentFilePath_))
+                    {
+                        MessageBoxW(nullptr, L"Motion Photoの動画を再生できませんでした。",
+                            L"SimpleMediaViewer", MB_OK | MB_ICONERROR);
+                    }
+                }
+                else if (imagePlayer_.IsAnimated())
                 {
                     imagePlayer_.TogglePause();
+                }
+                else if (videoPlayer_.IsPlaybackEnded())
+                {
+                    if (!videoPlayer_.RestartEndedPlayback())
+                    {
+                        MessageBoxW(nullptr, L"動画の再生を開始できませんでした。",
+                            L"SimpleMediaViewer", MB_OK | MB_ICONERROR);
+                    }
                 }
                 else
                 {
@@ -1110,6 +1117,7 @@ namespace
             HideVolumeOverlay();
             videoPlayer_.Stop();
             ResetVideoControlKeys();
+            isMotionPhoto_ = false;
             isMotionPhotoVideoPlaying_ = false;
             CleanupMotionPhotoTempFile();
             imagePlayer_.Clear();
@@ -1176,10 +1184,11 @@ namespace
 			}
 
 			// 一時ファイルのパスを保持し、再生中フラグを設定する
-            motionPhotoTempFile_ = std::move(*extractedFile);
-            isMotionPhotoVideoPlaying_ = true;
-            return true;
-        }
+			motionPhotoTempFile_ = std::move(*extractedFile);
+			isMotionPhoto_ = true;
+			isMotionPhotoVideoPlaying_ = true;
+			return true;
+		}
 
 
         /// <summary>
@@ -1254,11 +1263,13 @@ namespace
 		// パン操作中のX座標のオフセットを保持します。左クリックでパン操作を開始する際に使用されます。
         float panY_ = 0.0f;
         // 現在のメディアの回転角度を保持します。
-        int rotationAngle_ = 0;
+		int rotationAngle_ = 0;
 		// パン操作中かどうかを保持します。左クリックでパン操作を開始する際に使用されます。
-        bool isPanning_ = false;
+		bool isPanning_ = false;
+		// 現在の画像が動画を再生可能なMotion Photoかどうかを保持します。
+		bool isMotionPhoto_ = false;
 		// Motion Photoの動画部分が再生中かどうかを保持します。再生終了後に一時ファイルを削除するために使用されます。
-        bool isMotionPhotoVideoPlaying_ = false;
+		bool isMotionPhotoVideoPlaying_ = false;
 		// 音量表示の値を保持します。-1の場合は表示しません。
         int volumeDisplayValue_ = -1;
 		// 音量表示の開始時刻を保持します。フェードアウトの進行度を計算するために使用されます。
