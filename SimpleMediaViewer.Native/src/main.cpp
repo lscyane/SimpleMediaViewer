@@ -1273,7 +1273,7 @@ namespace
         std::array<Uint64, 4> videoControlKeyDownTimes_{};
 		// 現在開いているファイルの絶対パスを保持します。ウィンドウタイトルの更新や、前後のファイルを開く際に使用されます。
         std::wstring currentFilePath_;
-        bool isVideoLoopEnabled_ = LOOP_VIDEO_PLAYBACK;
+        bool isVideoLoopEnabled_ = true;
         bool isSlideshowActive_ = false;
         Uint64 slideshowIntervalMilliseconds_ = 2000;
         Uint64 nextSlideshowTime_ = 0;
