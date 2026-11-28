@@ -17,6 +17,7 @@ enum class ContextMenuCommand
 	RotateLeft,
 	TogglePlayback,
 	ToggleSlideshow,
+	ToggleVideoLoop,
 	SortByNameAscending,
 	SortByNameDescending,
 	SortByDateAscending,
@@ -34,5 +35,5 @@ enum class ContextMenuCommand
 class ContextMenu final
 {
 public:
-	static ContextMenuCommand Show(SDL_Window* window, FileManager& fileManager, bool isSlideshowActive);
+	static ContextMenuCommand Show(SDL_Window* window, FileManager& fileManager, bool isSlideshowActive, bool isVideoLoopEnabled);
 };

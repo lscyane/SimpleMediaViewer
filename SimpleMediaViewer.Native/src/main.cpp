@@ -344,12 +344,20 @@ namespace
             }
             if (event.type == videoPlaybackEndedEventType_)
             {
-                if (isMotionPhotoVideoPlaying_ && event.user.code == videoPlayer_.PlaybackGeneration())
+                if (event.user.code == videoPlayer_.PlaybackGeneration())
                 {
-                    videoPlayer_.Stop();
-                    isMotionPhotoVideoPlaying_ = false;
-                    CleanupMotionPhotoTempFile();
-                    needsRendering = true;
+                    if (isMotionPhotoVideoPlaying_)
+                    {
+                        videoPlayer_.Stop();
+                        isMotionPhotoVideoPlaying_ = false;
+                        CleanupMotionPhotoTempFile();
+                        needsRendering = true;
+                    }
+                    else if (isVideoLoopEnabled_ && videoPlayer_.IsPlaybackEnded() && !videoPlayer_.RestartEndedPlayback())
+                    {
+                        MessageBoxW(nullptr, L"動画のループ再生を開始できませんでした。",
+                            L"SimpleMediaViewer", MB_OK | MB_ICONERROR);
+                    }
                 }
                 return;
             }
@@ -428,7 +436,7 @@ namespace
                     isPanning_ = false;
                     const bool pauseSlideshow = isSlideshowActive_;
                     const Uint64 contextMenuStartTime = SDL_GetTicks();
-                    const ContextMenuCommand command = ContextMenu::Show(window_, fileManager_, isSlideshowActive_);
+                    const ContextMenuCommand command = ContextMenu::Show(window_, fileManager_, isSlideshowActive_, isVideoLoopEnabled_);
                     if (pauseSlideshow && isSlideshowActive_)
                     {
                         nextSlideshowTime_ += SDL_GetTicks() - contextMenuStartTime;
@@ -955,6 +963,9 @@ namespace
             case ContextMenuCommand::ToggleSlideshow:
                 ToggleSlideshow();
                 break;
+            case ContextMenuCommand::ToggleVideoLoop:
+                isVideoLoopEnabled_ = !isVideoLoopEnabled_;
+                break;
             case ContextMenuCommand::SortByNameAscending:
                 fileManager_.SetSortOrder(FileSortOrder::NameAscending);
                 break;
@@ -1071,7 +1082,7 @@ namespace
             std::transform(extension.begin(), extension.end(), extension.begin(), towlower);
             if (std::find(VIDEO_EXTENSIONS.begin(), VIDEO_EXTENSIONS.end(), extension) != VIDEO_EXTENSIONS.end())
             {
-                if (!videoPlayer_.Play(renderer_, videoFrameEventType_, videoPlaybackEndedEventType_, path, LOOP_VIDEO_PLAYBACK))
+                if (!videoPlayer_.Play(renderer_, videoFrameEventType_, videoPlaybackEndedEventType_, path))
                 {
                     MessageBoxW(nullptr,
                         L"動画を開けませんでした。LibVLCの初期化またはメディアの読込に失敗しました。",
@@ -1118,10 +1129,10 @@ namespace
             }
 
 			// Motion Photoの動画部分を再生し、再生終了後に一時ファイルを削除する
-            if (!videoPlayer_.Play(renderer_, videoFrameEventType_, videoPlaybackEndedEventType_, extractedFile->Path().wstring(), false))
-            {
-                return false;
-            }
+			if (!videoPlayer_.Play(renderer_, videoFrameEventType_, videoPlaybackEndedEventType_, extractedFile->Path().wstring()))
+			{
+				return false;
+			}
 
 			// 一時ファイルのパスを保持し、再生中フラグを設定する
             motionPhotoTempFile_ = std::move(*extractedFile);
@@ -1211,6 +1222,7 @@ namespace
         std::array<Uint64, 4> videoControlKeyDownTimes_{};
 		// 現在開いているファイルの絶対パスを保持します。ウィンドウタイトルの更新や、前後のファイルを開く際に使用されます。
         std::wstring currentFilePath_;
+        bool isVideoLoopEnabled_ = LOOP_VIDEO_PLAYBACK;
         bool isSlideshowActive_ = false;
         Uint64 slideshowIntervalMilliseconds_ = 2000;
         Uint64 nextSlideshowTime_ = 0;

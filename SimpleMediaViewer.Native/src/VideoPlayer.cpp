@@ -14,7 +14,7 @@
 /// <summary>
 /// VLC初期化を遅延させ、指定動画をSDL描画スレッドと共有可能な出力形式で再生します。
 /// </summary>
-bool VideoPlayer::Play(SDL_Renderer* renderer, Uint32 frameEventType, Uint32 playbackEndedEventType, const std::wstring& path, bool loopPlayback)
+bool VideoPlayer::Play(SDL_Renderer* renderer, Uint32 frameEventType, Uint32 playbackEndedEventType, const std::wstring& path)
 {
 	Stop();
 	renderer_ = renderer;
@@ -45,15 +45,11 @@ bool VideoPlayer::Play(SDL_Renderer* renderer, Uint32 frameEventType, Uint32 pla
 		return false;
 	}
 
-	// VLCのメディアを作成し、ループ再生オプションを設定します。
+	// VLCのメディアを作成します。
 	libvlc_media_t* media = libvlc_media_new_path(instance_, utf8Path.c_str());
 	if (media == nullptr)
 	{
 		return false;
-	}
-	if (loopPlayback)
-	{
-		libvlc_media_add_option(media, ":input-repeat=-1");
 	}
 
 	// メディアプレーヤーを作成し、再生終了イベントのコールバックを登録します。
@@ -95,6 +91,39 @@ bool VideoPlayer::Play(SDL_Renderer* renderer, Uint32 frameEventType, Uint32 pla
 	}
 
 	return true;
+}
+
+
+/// <summary>
+/// 動画が再生終了状態かどうかを返します。
+/// </summary>
+bool VideoPlayer::IsPlaybackEnded() const noexcept
+{
+	return mediaPlayer_ != nullptr && libvlc_media_player_get_state(mediaPlayer_) == libvlc_Ended;
+}
+
+
+/// <summary>
+/// 再生終了した動画を先頭から再生します。
+/// </summary>
+bool VideoPlayer::RestartEndedPlayback()
+{
+	if (mediaPlayer_ == nullptr)
+	{
+		return false;
+	}
+
+	{
+		std::lock_guard lock(frameMutex_);
+		isShuttingDown_ = true;
+	}
+	frameCondition_.notify_all();
+	libvlc_media_player_stop(mediaPlayer_);
+	{
+		std::lock_guard lock(frameMutex_);
+		isShuttingDown_ = false;
+	}
+	return libvlc_media_player_play(mediaPlayer_) == 0;
 }
 
 

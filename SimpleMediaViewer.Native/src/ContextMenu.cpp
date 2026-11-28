@@ -27,6 +27,7 @@ namespace
 	constexpr UINT ROTATE_RIGHT_COMMAND = 13;
 	constexpr UINT ROTATE_LEFT_COMMAND = 14;
 	constexpr UINT TOGGLE_SLIDESHOW_COMMAND = 15;
+	constexpr UINT TOGGLE_VIDEO_LOOP_COMMAND = 16;
 
 	struct MenuItem
 	{
@@ -76,7 +77,7 @@ namespace
 /// </summary>
 /// <param name="window">コンテキストメニューの表示対象となる SDL ウィンドウへのポインターです。</param>
 /// <returns>ユーザーが選択した ContextMenuCommand を返します。キャンセル時または処理失敗時は ContextMenuCommand::None です。</returns>
-ContextMenuCommand ContextMenu::Show(SDL_Window* window, FileManager& fileManager, bool isSlideshowActive)
+ContextMenuCommand ContextMenu::Show(SDL_Window* window, FileManager& fileManager, bool isSlideshowActive, bool isVideoLoopEnabled)
 {
 	// ウィンドウが無効な場合は None を返します。
 	if (window == nullptr)
@@ -202,6 +203,21 @@ ContextMenuCommand ContextMenu::Show(SDL_Window* window, FileManager& fileManage
 		return ContextMenuCommand::None;
 	}
 
+	HMENU optionsMenu = CreatePopupMenu();
+	if (optionsMenu == nullptr)
+	{
+		DestroyMenu(menu);
+		return ContextMenuCommand::None;
+	}
+	if (!AppendMenuW(optionsMenu, MF_STRING | (isVideoLoopEnabled ? MF_CHECKED : MF_UNCHECKED),
+		TOGGLE_VIDEO_LOOP_COMMAND, L"動画を自動でループする")
+		|| !AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(optionsMenu), L"オプション"))
+	{
+		DestroyMenu(optionsMenu);
+		DestroyMenu(menu);
+		return ContextMenuCommand::None;
+	}
+
 	// メニュー項目を追加します。失敗した場合はメニューを破棄して None を返します。
 	for (const MenuItem& item : MENU_ITEMS)
 	{
@@ -247,6 +263,8 @@ ContextMenuCommand ContextMenu::Show(SDL_Window* window, FileManager& fileManage
 			return ContextMenuCommand::TogglePlayback;
 		case TOGGLE_SLIDESHOW_COMMAND:
 			return ContextMenuCommand::ToggleSlideshow;
+		case TOGGLE_VIDEO_LOOP_COMMAND:
+			return ContextMenuCommand::ToggleVideoLoop;
 		// ここで、TOGGLE_PLAYBACK_COMMAND の場合は ContextMenuCommand::TogglePlayback を返します。
 		case EXIT_COMMAND:
 			return ContextMenuCommand::Exit;
