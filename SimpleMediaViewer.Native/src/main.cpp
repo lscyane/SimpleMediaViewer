@@ -389,6 +389,14 @@ namespace
                     {
                         imagePlayer_.TogglePause();
                     }
+                    else if (videoPlayer_.IsPlaybackEnded())
+                    {
+                        if (!videoPlayer_.RestartEndedPlayback())
+                        {
+                            MessageBoxW(nullptr, L"動画の再生を開始できませんでした。",
+                                L"SimpleMediaViewer", MB_OK | MB_ICONERROR);
+                        }
+                    }
                     else
                     {
                         videoPlayer_.TogglePause();
