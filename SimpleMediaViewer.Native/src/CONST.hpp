@@ -46,9 +46,6 @@ inline constexpr SDL_Color CHECKER_DARK_COLOR{ 72, 72, 72, 255 };
 // true: アニメーション画像のメタデータにある再生回数を適用する。
 // false: 再生回数を無視し、無限に繰り返す。
 inline constexpr bool HONOR_ANIMATION_LOOP_COUNT = true;
-// true: 画像を拡大・縮小するとき最近傍補間を使う。
-// false: 線形補間を使う。
-inline constexpr bool USE_NEAREST_NEIGHBOR_IMAGE_SCALING = true;
 // モーションフォト用：XMPヘッダーの最大サイズ（バイト）。これを超える場合はXMPを読み取らない。
 inline constexpr std::size_t XMP_HEADER_LIMIT = 131072;
 // モーションフォト用：コピー用のバッファサイズ（バイト）。

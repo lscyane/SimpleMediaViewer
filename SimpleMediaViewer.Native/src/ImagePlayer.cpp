@@ -568,27 +568,15 @@ bool ImagePlayer::Load(SDL_Renderer* renderer, const std::wstring& path)
 		return true;
 	}
 
-	// 静止画をGPUテクスチャとして読み込みます。
-	texture_ = IMG_LoadTexture(renderer, utf8Path.c_str());
-	if (texture_ == nullptr)
+	// 静止画を読み込み、アニメーションと同じ経路でテクスチャを作成します。
+	SDL_Surface* surface = IMG_Load(utf8Path.c_str());
+	if (surface == nullptr)
 	{
 		return false;
 	}
-	SDL_SetTextureScaleMode(texture_, USE_NEAREST_NEIGHBOR_IMAGE_SCALING ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
-
-	// テクスチャの幅と高さを取得します。
-	float width = 0.0f;
-	float height = 0.0f;
-	if (!SDL_GetTextureSize(texture_, &width, &height) || width <= 0.0f || height <= 0.0f)
-	{
-		Clear();
-		return false;
-	}
-
-	// 幅と高さを整数に変換して保持します。
-	width_ = static_cast<int>(width);
-	height_ = static_cast<int>(height);
-	return true;
+	const bool loaded = SetTextureFromSurface(renderer, surface);
+	SDL_DestroySurface(surface);
+	return loaded;
 }
 
 
@@ -847,20 +835,25 @@ bool ImagePlayer::SetTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* sur
 		return false;
 	}
 
-	// サーフェスからテクスチャを作成します。
-	SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
-	if (texture == nullptr)
+	SDL_Surface* source = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_RGBA32);
+	if (source == nullptr)
 	{
 		return false;
 	}
-	SDL_SetTextureScaleMode(texture, USE_NEAREST_NEIGHBOR_IMAGE_SCALING ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
-
-	// 既存のテクスチャを破棄し、新しいテクスチャとサイズ情報を保持します。
-	if (texture_ != nullptr)
+	SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
+	if (texture == nullptr || !SDL_SetTextureScaleMode(texture,
+		scalingMode_ == ImageScalingMode::NearestNeighbor ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR))
 	{
-		SDL_DestroyTexture(texture_);
+		if (texture != nullptr) SDL_DestroyTexture(texture);
+		SDL_DestroySurface(source);
+		return false;
 	}
+
+	ClearBicubicCache();
+	if (texture_ != nullptr) SDL_DestroyTexture(texture_);
+	if (sourceSurface_ != nullptr) SDL_DestroySurface(sourceSurface_);
 	texture_ = texture;
+	sourceSurface_ = source;
 	width_ = surface->w;
 	height_ = surface->h;
 	return true;
@@ -1054,6 +1047,12 @@ void ImagePlayer::Clear()
 	}
 	std::vector<Uint8>().swap(animationData_);
 	std::vector<Uint8>().swap(avifData_);
+	ClearBicubicCache();
+	if (sourceSurface_ != nullptr)
+	{
+		SDL_DestroySurface(sourceSurface_);
+		sourceSurface_ = nullptr;
+	}
 	if (texture_ != nullptr)
 	{
 		SDL_DestroyTexture(texture_);
@@ -1105,12 +1104,162 @@ int ImagePlayer::Height() const noexcept
 
 
 /// <summary>
+/// 画像の補間方法を変更します。
+/// </summary>
+bool ImagePlayer::SetScalingMode(ImageScalingMode mode)
+{
+	if (texture_ != nullptr && !SDL_SetTextureScaleMode(texture_,
+		mode == ImageScalingMode::NearestNeighbor ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR))
+	{
+		return false;
+	}
+	scalingMode_ = mode;
+	ClearBicubicCache();
+	return true;
+}
+
+
+/// <summary>
+/// 現在の画像の補間方法を返します。
+/// </summary>
+ImageScalingMode ImagePlayer::GetScalingMode() const noexcept
+{
+	return scalingMode_;
+}
+
+
+/// <summary>
+/// バイキュービック補間の描画結果を破棄します。
+/// </summary>
+void ImagePlayer::ClearBicubicCache()
+{
+	if (bicubicTexture_ != nullptr)
+	{
+		SDL_DestroyTexture(bicubicTexture_);
+		bicubicTexture_ = nullptr;
+	}
+}
+
+
+/// <summary>
+/// 表示領域内のピクセルをバイキュービック補間して描画します。
+/// </summary>
+bool ImagePlayer::RenderBicubic(SDL_Renderer* renderer, const SDL_FRect& destination, double rotationAngle)
+{
+	int outputWidth = 0;
+	int outputHeight = 0;
+	if (!SDL_GetRenderOutputSize(renderer, &outputWidth, &outputHeight)) return false;
+	if (outputWidth <= 0 || outputHeight <= 0 || destination.w <= 0 || destination.h <= 0) return true;
+
+	if (bicubicTexture_ == nullptr || bicubicOutputWidth_ != outputWidth || bicubicOutputHeight_ != outputHeight
+		|| bicubicRotation_ != rotationAngle || bicubicDestination_.x != destination.x || bicubicDestination_.y != destination.y
+		|| bicubicDestination_.w != destination.w || bicubicDestination_.h != destination.h)
+	{
+		ClearBicubicCache();
+		const int rotation = (static_cast<int>(rotationAngle) % 360 + 360) % 360;
+		const bool quarterTurn = rotation == 90 || rotation == 270;
+		const double centerX = destination.x + destination.w / 2.0;
+		const double centerY = destination.y + destination.h / 2.0;
+		const double halfWidth = (quarterTurn ? destination.h : destination.w) / 2.0;
+		const double halfHeight = (quarterTurn ? destination.w : destination.h) / 2.0;
+		const int left = static_cast<int>(std::floor(std::clamp(centerX - halfWidth, 0.0, static_cast<double>(outputWidth))));
+		const int top = static_cast<int>(std::floor(std::clamp(centerY - halfHeight, 0.0, static_cast<double>(outputHeight))));
+		const int right = static_cast<int>(std::ceil(std::clamp(centerX + halfWidth, 0.0, static_cast<double>(outputWidth))));
+		const int bottom = static_cast<int>(std::ceil(std::clamp(centerY + halfHeight, 0.0, static_cast<double>(outputHeight))));
+		if (right <= left || bottom <= top) return true;
+
+		SDL_Surface* result = SDL_CreateSurface(right - left, bottom - top, SDL_PIXELFORMAT_RGBA32);
+		if (result == nullptr) return false;
+		if (!SDL_LockSurface(sourceSurface_))
+		{
+			SDL_DestroySurface(result);
+			return false;
+		}
+		if (!SDL_LockSurface(result))
+		{
+			SDL_UnlockSurface(sourceSurface_);
+			SDL_DestroySurface(result);
+			return false;
+		}
+		const auto cubicWeight = [](double value)
+		{
+			value = std::abs(value);
+			if (value < 1.0) return (1.5 * value - 2.5) * value * value + 1.0;
+			if (value < 2.0) return ((-0.5 * value + 2.5) * value - 4.0) * value + 2.0;
+			return 0.0;
+		};
+		for (int y = top; y < bottom; ++y)
+		{
+			Uint8* row = static_cast<Uint8*>(result->pixels) + static_cast<size_t>(y - top) * result->pitch;
+			for (int x = left; x < right; ++x)
+			{
+				const double dx = x + 0.5 - centerX;
+				const double dy = y + 0.5 - centerY;
+				double localX = dx;
+				double localY = dy;
+				if (rotation == 90) { localX = dy; localY = -dx; }
+				else if (rotation == 180) { localX = -dx; localY = -dy; }
+				else if (rotation == 270) { localX = -dy; localY = dx; }
+				Uint8* pixel = row + static_cast<size_t>(x - left) * 4;
+				if (std::abs(localX) >= destination.w / 2.0 || std::abs(localY) >= destination.h / 2.0)
+				{
+					std::fill_n(pixel, 4, 0);
+					continue;
+				}
+				const double sourceX = (localX / destination.w + 0.5) * width_ - 0.5;
+				const double sourceY = (localY / destination.h + 0.5) * height_ - 0.5;
+				const int baseX = static_cast<int>(std::floor(sourceX));
+				const int baseY = static_cast<int>(std::floor(sourceY));
+				double channels[4]{};
+				for (int j = -1; j <= 2; ++j)
+				{
+					const int sampleY = std::clamp(baseY + j, 0, height_ - 1);
+					const Uint8* sourceRow = static_cast<const Uint8*>(sourceSurface_->pixels) + static_cast<size_t>(sampleY) * sourceSurface_->pitch;
+					const double weightY = cubicWeight(sourceY - (baseY + j));
+					for (int i = -1; i <= 2; ++i)
+					{
+						const int sampleX = std::clamp(baseX + i, 0, width_ - 1);
+						const Uint8* sample = sourceRow + static_cast<size_t>(sampleX) * 4;
+						const double weight = weightY * cubicWeight(sourceX - (baseX + i));
+						const double alpha = sample[3] / 255.0;
+						for (int channel = 0; channel < 3; ++channel) channels[channel] += weight * sample[channel] * alpha;
+						channels[3] += weight * sample[3];
+					}
+				}
+				const double alpha = std::clamp(channels[3], 0.0, 255.0);
+				pixel[3] = static_cast<Uint8>(std::lround(alpha));
+				for (int channel = 0; channel < 3; ++channel)
+				{
+					pixel[channel] = alpha > 0.0 ? static_cast<Uint8>(std::lround(std::clamp(channels[channel] * 255.0 / alpha, 0.0, 255.0))) : 0;
+				}
+			}
+		}
+		SDL_UnlockSurface(result);
+		SDL_UnlockSurface(sourceSurface_);
+		bicubicTexture_ = SDL_CreateTextureFromSurface(renderer, result);
+		SDL_DestroySurface(result);
+		if (bicubicTexture_ == nullptr) return false;
+		bicubicDestination_ = destination;
+		bicubicRotation_ = rotationAngle;
+		bicubicOutputWidth_ = outputWidth;
+		bicubicOutputHeight_ = outputHeight;
+		bicubicTextureDestination_ = SDL_FRect{ static_cast<float>(left), static_cast<float>(top), static_cast<float>(right - left), static_cast<float>(bottom - top) };
+	}
+	return SDL_RenderTexture(renderer, bicubicTexture_, nullptr, &bicubicTextureDestination_);
+}
+
+
+/// <summary>
 /// 指定された変換先矩形に画像を回転して描画します。
 /// </summary>
-void ImagePlayer::Render(SDL_Renderer* renderer, const SDL_FRect& destination, double rotationAngle) const
+void ImagePlayer::Render(SDL_Renderer* renderer, const SDL_FRect& destination, double rotationAngle)
 {
-	if (texture_ != nullptr)
+	if (texture_ == nullptr) return;
+	const bool rendered = scalingMode_ == ImageScalingMode::Bicubic
+		? RenderBicubic(renderer, destination, rotationAngle)
+		: SDL_RenderTextureRotated(renderer, texture_, nullptr, &destination, rotationAngle, nullptr, SDL_FLIP_NONE);
+	if (!rendered)
 	{
-		SDL_RenderTextureRotated(renderer, texture_, nullptr, &destination, rotationAngle, nullptr, SDL_FLIP_NONE);
+		SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Image rendering failed: %s", SDL_GetError());
 	}
 }

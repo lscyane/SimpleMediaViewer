@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SDL3/SDL.h>
+#include "ImagePlayer.h"
 
 class FileManager;
 
@@ -18,6 +19,9 @@ enum class ContextMenuCommand
 	TogglePlayback,
 	ToggleSlideshow,
 	ToggleVideoLoop,
+	ScaleNearestNeighbor,
+	ScaleBilinear,
+	ScaleBicubic,
 	SortByNameAscending,
 	SortByNameDescending,
 	SortByDateAscending,
@@ -35,5 +39,5 @@ enum class ContextMenuCommand
 class ContextMenu final
 {
 public:
-	static ContextMenuCommand Show(SDL_Window* window, FileManager& fileManager, bool isSlideshowActive, bool isVideoLoopEnabled);
+	static ContextMenuCommand Show(SDL_Window* window, FileManager& fileManager, bool isSlideshowActive, bool isVideoLoopEnabled, ImageScalingMode scalingMode);
 };

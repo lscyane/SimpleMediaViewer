@@ -8,6 +8,7 @@
 #include "FileManager.h"
 #include "ImagePlayer.h"
 #include "MotionPhotoHelper.h"
+#include "Settings.h"
 #include "SlideshowDialog.h"
 #include "VideoPlayer.h"
 #include <Windows.h>
@@ -143,6 +144,17 @@ namespace
             {
                 ShowSdlError(L"市松模様テクスチャの作成に失敗しました");
                 return false;
+            }
+
+            ImageScalingMode scalingMode = ImageScalingMode::Bilinear;
+            const LSTATUS settingsStatus = Settings::LoadImageScalingMode(scalingMode);
+            if (settingsStatus != ERROR_SUCCESS)
+            {
+                ShowSettingsError(L"画像の補間方法を読み込めませんでした。バイリニア補間を使用します。", settingsStatus);
+            }
+            else if (!imagePlayer_.SetScalingMode(scalingMode))
+            {
+                ShowSdlError(L"画像の補間方法を変更できませんでした");
             }
 
             currentFilePath_ = initialFilePath;
@@ -444,7 +456,7 @@ namespace
                     isPanning_ = false;
                     const bool pauseSlideshow = isSlideshowActive_;
                     const Uint64 contextMenuStartTime = SDL_GetTicks();
-                    const ContextMenuCommand command = ContextMenu::Show(window_, fileManager_, isSlideshowActive_, isVideoLoopEnabled_);
+                    const ContextMenuCommand command = ContextMenu::Show(window_, fileManager_, isSlideshowActive_, isVideoLoopEnabled_, imagePlayer_.GetScalingMode());
                     if (pauseSlideshow && isSlideshowActive_)
                     {
                         nextSlideshowTime_ += SDL_GetTicks() - contextMenuStartTime;
@@ -974,6 +986,27 @@ namespace
             case ContextMenuCommand::ToggleVideoLoop:
                 isVideoLoopEnabled_ = !isVideoLoopEnabled_;
                 break;
+            case ContextMenuCommand::ScaleNearestNeighbor:
+            case ContextMenuCommand::ScaleBilinear:
+            case ContextMenuCommand::ScaleBicubic:
+            {
+                const ImageScalingMode mode = command == ContextMenuCommand::ScaleBicubic ? ImageScalingMode::Bicubic
+                    : command == ContextMenuCommand::ScaleBilinear ? ImageScalingMode::Bilinear : ImageScalingMode::NearestNeighbor;
+                if (!imagePlayer_.SetScalingMode(mode))
+                {
+                    ShowSdlError(L"画像の補間方法を変更できませんでした");
+                }
+                else
+                {
+                    const LSTATUS settingsStatus = Settings::SaveImageScalingMode(mode);
+                    if (settingsStatus != ERROR_SUCCESS)
+                    {
+                        ShowSettingsError(L"画像の補間方法を保存できませんでした。次回起動時には復元されません。", settingsStatus);
+                    }
+                }
+                needsRendering = true;
+                break;
+            }
             case ContextMenuCommand::SortByNameAscending:
                 fileManager_.SetSortOrder(FileSortOrder::NameAscending);
                 break;
@@ -1178,6 +1211,16 @@ namespace
         {
             const std::string error = SDL_GetError();
             const std::wstring fullMessage = std::wstring(message) + L"\n" + ToWide(error.c_str());
+            MessageBoxW(nullptr, fullMessage.c_str(), L"SimpleMediaViewer", MB_OK | MB_ICONERROR);
+        }
+
+
+        /// <summary>
+        /// 設定の読み書きに失敗した場合、エラーを通知します。
+        /// </summary>
+        void ShowSettingsError(const wchar_t* message, LSTATUS status)
+        {
+            const std::wstring fullMessage = std::wstring(message) + L"\nエラーコード: " + std::to_wstring(status);
             MessageBoxW(nullptr, fullMessage.c_str(), L"SimpleMediaViewer", MB_OK | MB_ICONERROR);
         }
 

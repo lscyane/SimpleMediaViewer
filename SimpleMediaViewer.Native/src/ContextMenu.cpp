@@ -28,6 +28,9 @@ namespace
 	constexpr UINT ROTATE_LEFT_COMMAND = 14;
 	constexpr UINT TOGGLE_SLIDESHOW_COMMAND = 15;
 	constexpr UINT TOGGLE_VIDEO_LOOP_COMMAND = 16;
+	constexpr UINT SCALE_NEAREST_COMMAND = 17;
+	constexpr UINT SCALE_BILINEAR_COMMAND = 18;
+	constexpr UINT SCALE_BICUBIC_COMMAND = 19;
 
 	struct MenuItem
 	{
@@ -77,7 +80,7 @@ namespace
 /// </summary>
 /// <param name="window">コンテキストメニューの表示対象となる SDL ウィンドウへのポインターです。</param>
 /// <returns>ユーザーが選択した ContextMenuCommand を返します。キャンセル時または処理失敗時は ContextMenuCommand::None です。</returns>
-ContextMenuCommand ContextMenu::Show(SDL_Window* window, FileManager& fileManager, bool isSlideshowActive, bool isVideoLoopEnabled)
+ContextMenuCommand ContextMenu::Show(SDL_Window* window, FileManager& fileManager, bool isSlideshowActive, bool isVideoLoopEnabled, ImageScalingMode scalingMode)
 {
 	// ウィンドウが無効な場合は None を返します。
 	if (window == nullptr)
@@ -204,8 +207,30 @@ ContextMenuCommand ContextMenu::Show(SDL_Window* window, FileManager& fileManage
 	}
 
 	HMENU optionsMenu = CreatePopupMenu();
-	if (optionsMenu == nullptr)
+	HMENU scalingMenu = CreatePopupMenu();
+	if (optionsMenu == nullptr || scalingMenu == nullptr)
 	{
+		if (optionsMenu != nullptr) DestroyMenu(optionsMenu);
+		if (scalingMenu != nullptr) DestroyMenu(scalingMenu);
+		DestroyMenu(menu);
+		return ContextMenuCommand::None;
+	}
+	if (!AppendMenuW(scalingMenu, MF_STRING, SCALE_NEAREST_COMMAND, L"最近傍補間")
+		|| !AppendMenuW(scalingMenu, MF_STRING, SCALE_BILINEAR_COMMAND, L"バイリニア補間")
+		|| !AppendMenuW(scalingMenu, MF_STRING, SCALE_BICUBIC_COMMAND, L"バイキュービック補間"))
+	{
+		DestroyMenu(scalingMenu);
+		DestroyMenu(optionsMenu);
+		DestroyMenu(menu);
+		return ContextMenuCommand::None;
+	}
+	const UINT selectedScaling = scalingMode == ImageScalingMode::Bicubic ? SCALE_BICUBIC_COMMAND
+		: scalingMode == ImageScalingMode::Bilinear ? SCALE_BILINEAR_COMMAND : SCALE_NEAREST_COMMAND;
+	CheckMenuRadioItem(scalingMenu, SCALE_NEAREST_COMMAND, SCALE_BICUBIC_COMMAND, selectedScaling, MF_BYCOMMAND);
+	if (!AppendMenuW(optionsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(scalingMenu), L"画像のスケーリング方法"))
+	{
+		DestroyMenu(scalingMenu);
+		DestroyMenu(optionsMenu);
 		DestroyMenu(menu);
 		return ContextMenuCommand::None;
 	}
@@ -265,6 +290,12 @@ ContextMenuCommand ContextMenu::Show(SDL_Window* window, FileManager& fileManage
 			return ContextMenuCommand::ToggleSlideshow;
 		case TOGGLE_VIDEO_LOOP_COMMAND:
 			return ContextMenuCommand::ToggleVideoLoop;
+		case SCALE_NEAREST_COMMAND:
+			return ContextMenuCommand::ScaleNearestNeighbor;
+		case SCALE_BILINEAR_COMMAND:
+			return ContextMenuCommand::ScaleBilinear;
+		case SCALE_BICUBIC_COMMAND:
+			return ContextMenuCommand::ScaleBicubic;
 		// ここで、TOGGLE_PLAYBACK_COMMAND の場合は ContextMenuCommand::TogglePlayback を返します。
 		case EXIT_COMMAND:
 			return ContextMenuCommand::Exit;

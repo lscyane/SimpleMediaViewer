@@ -9,6 +9,14 @@ struct IMG_AnimationDecoder;
 struct avifDecoder;
 
 
+enum class ImageScalingMode
+{
+	NearestNeighbor,
+	Bilinear,
+	Bicubic
+};
+
+
 /// <summary>
 /// SDL3_imageで画像をGPUテクスチャへ読み込み、アニメーション再生と描画用サイズを管理します。
 /// </summary>
@@ -45,8 +53,14 @@ public:
 	/// <summary>画像のピクセル高さを返します。</summary>
 	int Height() const noexcept;
 
+	/// <summary>画像の補間方法を設定します。</summary>
+	bool SetScalingMode(ImageScalingMode mode);
+
+	/// <summary>画像の補間方法を返します。</summary>
+	ImageScalingMode GetScalingMode() const noexcept;
+
 	/// <summary>指定された変換先矩形に画像を回転して描画します。</summary>
-	void Render(SDL_Renderer* renderer, const SDL_FRect& destination, double rotationAngle) const;
+	void Render(SDL_Renderer* renderer, const SDL_FRect& destination, double rotationAngle);
 
 private:
 	/// <summary>指定形式のアニメーションデコーダーからフレームを読み込みます。</summary>
@@ -59,7 +73,17 @@ private:
 	bool ReadNextAvifFrame();
 	/// <summary>サーフェスから作成したテクスチャで現在のフレームを置き換えます。</summary>
 	bool SetTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* surface);
+	bool RenderBicubic(SDL_Renderer* renderer, const SDL_FRect& destination, double rotationAngle);
+	void ClearBicubicCache();
 
+	ImageScalingMode scalingMode_ = ImageScalingMode::Bilinear;
+	SDL_Surface* sourceSurface_ = nullptr;
+	SDL_Texture* bicubicTexture_ = nullptr;
+	SDL_FRect bicubicDestination_{};
+	SDL_FRect bicubicTextureDestination_{};
+	double bicubicRotation_ = 0;
+	int bicubicOutputWidth_ = 0;
+	int bicubicOutputHeight_ = 0;
 	// SDL_Textureを保持します。
 	SDL_Texture* texture_ = nullptr;
 	// SDL3_imageのアニメーションデコーダーを保持します。
