@@ -4,10 +4,12 @@
 #include <Windows.h>
 
 
-/// <summary>画像の補間方法をユーザーごとの設定に保存します。</summary>
+/// <summary>ユーザーごとの設定を保存します。</summary>
 class Settings final
 {
 public:
 	static LSTATUS LoadImageScalingMode(ImageScalingMode& mode);
 	static LSTATUS SaveImageScalingMode(ImageScalingMode mode);
+	static LSTATUS LoadWindowBounds(RECT& bounds, bool& found);
+	static LSTATUS SaveWindowBounds(const RECT& bounds);
 };

@@ -6,6 +6,7 @@ namespace
 {
 	constexpr wchar_t SETTINGS_KEY[] = L"Software\\TeaSoundProject\\SimpleMediaViewer";
 	constexpr wchar_t SCALING_MODE_VALUE[] = L"ImageScalingMode";
+	constexpr wchar_t WINDOW_BOUNDS_VALUE[] = L"WindowBounds";
 	constexpr DWORD NEAREST_NEIGHBOR = 0;
 	constexpr DWORD BILINEAR = 1;
 	constexpr DWORD BICUBIC = 2;
@@ -81,6 +82,53 @@ LSTATUS Settings::SaveImageScalingMode(ImageScalingMode mode)
 	}
 	const LSTATUS status = RegSetValueExW(key, SCALING_MODE_VALUE, 0, REG_DWORD,
 		reinterpret_cast<const BYTE*>(&value), sizeof(value));
+	RegCloseKey(key);
+	return status;
+}
+
+
+/// <summary>
+/// 保存されたウィンドウの外枠をスクリーン座標で読み込みます。
+/// </summary>
+LSTATUS Settings::LoadWindowBounds(RECT& bounds, bool& found)
+{
+	found = false;
+	RECT value{};
+	DWORD size = sizeof(value);
+	const LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, SETTINGS_KEY, WINDOW_BOUNDS_VALUE,
+		RRF_RT_REG_BINARY, nullptr, &value, &size);
+	if (status == ERROR_FILE_NOT_FOUND)
+	{
+		return ERROR_SUCCESS;
+	}
+	if (status != ERROR_SUCCESS)
+	{
+		return status;
+	}
+	if (size != sizeof(value) || value.right <= value.left || value.bottom <= value.top)
+	{
+		return ERROR_INVALID_DATA;
+	}
+	bounds = value;
+	found = true;
+	return ERROR_SUCCESS;
+}
+
+
+/// <summary>
+/// ウィンドウの外枠をスクリーン座標で保存します。
+/// </summary>
+LSTATUS Settings::SaveWindowBounds(const RECT& bounds)
+{
+	HKEY key = nullptr;
+	const LSTATUS createStatus = RegCreateKeyExW(HKEY_CURRENT_USER, SETTINGS_KEY, 0, nullptr,
+		REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, nullptr, &key, nullptr);
+	if (createStatus != ERROR_SUCCESS)
+	{
+		return createStatus;
+	}
+	const LSTATUS status = RegSetValueExW(key, WINDOW_BOUNDS_VALUE, 0, REG_BINARY,
+		reinterpret_cast<const BYTE*>(&bounds), sizeof(bounds));
 	RegCloseKey(key);
 	return status;
 }

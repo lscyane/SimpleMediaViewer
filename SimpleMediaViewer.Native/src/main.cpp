@@ -124,10 +124,20 @@ namespace
                 "SimpleMediaViewer",
                 WINDOW_INITIAL_WIDTH,
                 WINDOW_INITIAL_HEIGHT,
-                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
             if (window_ == nullptr)
             {
                 ShowSdlError(L"ウィンドウの作成に失敗しました");
+                return false;
+            }
+
+            if (!RestoreWindowBounds())
+            {
+                return false;
+            }
+            if (!SDL_ShowWindow(window_))
+            {
+                ShowSdlError(L"ウィンドウの表示に失敗しました");
                 return false;
             }
 
@@ -234,6 +244,7 @@ namespace
                     needsRendering = false;
                 }
             }
+            SaveWindowBounds();
         }
 
 
@@ -303,6 +314,110 @@ namespace
 
 
     private:
+        /// <summary>
+        /// 保存された外枠を最も近いモニターの作業領域に収めて復元します。
+        /// </summary>
+        bool RestoreWindowBounds()
+        {
+            const HWND nativeWindow = static_cast<HWND>(SDL_GetPointerProperty(
+                SDL_GetWindowProperties(window_), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+            if (nativeWindow == nullptr)
+            {
+                ShowSdlError(L"ウィンドウハンドルを取得できませんでした");
+                return false;
+            }
+
+            RECT bounds{};
+            bool found = false;
+            const LSTATUS status = Settings::LoadWindowBounds(bounds, found);
+            if (status != ERROR_SUCCESS)
+            {
+                ShowSettingsError(L"ウィンドウの位置とサイズを読み込めませんでした。初期値を使用します。", status);
+            }
+            if (!found && !GetWindowRect(nativeWindow, &bounds))
+            {
+                ShowSettingsError(L"ウィンドウの位置とサイズを取得できませんでした。", GetLastError());
+                return false;
+            }
+
+            const HMONITOR monitor = MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST);
+            MONITORINFO monitorInfo{};
+            monitorInfo.cbSize = sizeof(monitorInfo);
+            if (monitor == nullptr || !GetMonitorInfoW(monitor, &monitorInfo))
+            {
+                ShowSettingsError(L"モニターの作業領域を取得できませんでした。", GetLastError());
+                return false;
+            }
+
+            const RECT& work = monitorInfo.rcWork;
+            const int64_t workWidth = static_cast<int64_t>(work.right) - work.left;
+            const int64_t workHeight = static_cast<int64_t>(work.bottom) - work.top;
+            if (workWidth <= 0 || workHeight <= 0)
+            {
+                ShowSettingsError(L"モニターの作業領域が無効です。", ERROR_INVALID_DATA);
+                return false;
+            }
+            const int64_t width = std::min(static_cast<int64_t>(bounds.right) - bounds.left, workWidth);
+            const int64_t height = std::min(static_cast<int64_t>(bounds.bottom) - bounds.top, workHeight);
+            const int64_t x = std::clamp(static_cast<int64_t>(bounds.left), static_cast<int64_t>(work.left),
+                static_cast<int64_t>(work.right) - width);
+            const int64_t y = std::clamp(static_cast<int64_t>(bounds.top), static_cast<int64_t>(work.top),
+                static_cast<int64_t>(work.bottom) - height);
+            if (!SetWindowPos(nativeWindow, nullptr, static_cast<int>(x), static_cast<int>(y),
+                static_cast<int>(width), static_cast<int>(height), SWP_NOZORDER | SWP_NOACTIVATE))
+            {
+                ShowSettingsError(L"ウィンドウの位置とサイズを復元できませんでした。", GetLastError());
+                return false;
+            }
+            return true;
+        }
+
+
+        /// <summary>
+        /// 最大化・最小化中も通常表示時の外枠を保存します。
+        /// </summary>
+        void SaveWindowBounds()
+        {
+            const HWND nativeWindow = static_cast<HWND>(SDL_GetPointerProperty(
+                SDL_GetWindowProperties(window_), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+            if (nativeWindow == nullptr)
+            {
+                ShowSdlError(L"ウィンドウハンドルを取得できませんでした");
+                return;
+            }
+
+            RECT bounds{};
+            if (IsZoomed(nativeWindow) || IsIconic(nativeWindow))
+            {
+                WINDOWPLACEMENT placement{};
+                placement.length = sizeof(placement);
+                MONITORINFO monitorInfo{};
+                monitorInfo.cbSize = sizeof(monitorInfo);
+                const HMONITOR monitor = MonitorFromWindow(nativeWindow, MONITOR_DEFAULTTONEAREST);
+                if (!GetWindowPlacement(nativeWindow, &placement) || monitor == nullptr || !GetMonitorInfoW(monitor, &monitorInfo))
+                {
+                    ShowSettingsError(L"ウィンドウの位置とサイズを取得できませんでした。", GetLastError());
+                    return;
+                }
+                bounds = placement.rcNormalPosition;
+                // 通常のウィンドウの配置座標は作業領域基準のため、スクリーン座標に変換します。
+                OffsetRect(&bounds, monitorInfo.rcWork.left - monitorInfo.rcMonitor.left,
+                    monitorInfo.rcWork.top - monitorInfo.rcMonitor.top);
+            }
+            else if (!GetWindowRect(nativeWindow, &bounds))
+            {
+                ShowSettingsError(L"ウィンドウの位置とサイズを取得できませんでした。", GetLastError());
+                return;
+            }
+
+            const LSTATUS status = Settings::SaveWindowBounds(bounds);
+            if (status != ERROR_SUCCESS)
+            {
+                ShowSettingsError(L"ウィンドウの位置とサイズを保存できませんでした。次回起動時には復元されません。", status);
+            }
+        }
+
+
         /// <summary>
         /// 市松背景を一枚の小さな反復テクスチャとして作成します。
         /// </summary>
