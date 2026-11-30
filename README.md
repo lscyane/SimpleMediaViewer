@@ -63,13 +63,15 @@ Motion Photoの動画部分は再生のため、`%LOCALAPPDATA%\TeaSoundProject\
 
 ### ビルド手順
 
-リポジトリのルートで次を実行します。
+リポジトリのルートにある `build_native.bat` をダブルクリックするか、コマンドプロンプトで次を実行します。
 
 ```bat
 build_native.bat
 ```
 
-スクリプトはNative版のRelease / x64をビルドします。成功時の出力先は次のとおりです。
+完了時は結果を確認できるようにキー入力を待ちます。自動実行などで待機しない場合は `build_native.bat --no-pause` を指定してください。
+
+スクリプトはNative版のRelease / x64をビルドします。プロジェクトにはMSVC v145ツールセットが必要です。成功時の出力先は次のとおりです。
 
 ```text
 SimpleMediaViewer.Native\bin\x64\Release
