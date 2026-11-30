@@ -60,6 +60,7 @@ Motion Photoの動画部分は再生のため、`%LOCALAPPDATA%\TeaSoundProject\
 - VideoLAN.LibVLC.Windows 3.0.24 のネイティブSDKファイル
 
 プロジェクトは `SimpleMediaViewer.Native/vcpkg.json` のマニフェストを使い、SDL3とSDL3_imageおよび画像形式用の依存ライブラリを復元します。
+dav1d 1.5.3 のMSVC互換性を修正するため、`SimpleMediaViewer.Native/vcpkg-overlays` のポートを使用します。vcpkgのbaselineを更新する際は、この修正が引き続き必要か確認してください。
 
 ### ビルド手順
 
